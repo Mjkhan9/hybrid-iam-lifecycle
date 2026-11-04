@@ -1,233 +1,106 @@
 # Hybrid IAM User Lifecycle Automation (Active Directory + Microsoft Entra ID)
 
-[![Microsoft Entra ID](https://img.shields.io/badge/Microsoft%20Entra%20ID-Microsoft%20Graph%20|%20Bicep-0078D4?logo=microsoft)](https://learn.microsoft.com/entra/identity/) [![Python](https://img.shields.io/badge/Python-3.9%2B-3776ab?logo=python)](https://www.python.org/) [![PowerShell](https://img.shields.io/badge/PowerShell-5.1%2B-5391FE?logo=powershell)](https://learn.microsoft.com/powershell/)
+PowerShell and Python automation for the user lifecycle in a hybrid Active Directory and Microsoft Entra ID environment: provisioning, deprovisioning, group membership sync, dormant-account detection and a compliance audit.
 
-> **Solving the user provisioning nightmare:** From 4+ hours per user to minutes of automation
+History: the original AWS version of this project is preserved at tag [`v1-aws`](https://github.com/Mjkhan9/Automated-IAM-User-Lifecycle-Management-System-Project/tree/v1-aws).
 
-Identity and Access Management automation for hybrid Active Directory and Microsoft Entra ID environments.
+## Why
 
-> History: the original AWS version of this project is preserved at tag [`v1-aws`](https://github.com/Mjkhan9/Automated-IAM-User-Lifecycle-Management-System-Project/tree/v1-aws).
+Provisioning one user by hand meant doing the same work in two directories:
 
-## The Problem
+1. Active Directory: create the account, set the OU, add security groups (1-2 hours)
+2. Microsoft Entra ID: repeat for the cloud identity (1-2 hours)
+3. Permissions: role-based access and directory roles (1 hour)
+4. Documentation: record the change for audit (30 minutes)
 
-User provisioning was manual and repeated across two directories:
+That is 4+ hours per user. These scripts do the same steps in minutes.
 
-1. **Active Directory** - Create account, set OU, configure security groups (1-2 hours)
-2. **Microsoft Entra ID** - Repeat the process for the cloud identity (1-2 hours)
-3. **Permissions** - Configure role-based access and directory roles (1 hour)
-4. **Documentation** - Log everything for compliance (30 min)
+## What it does
 
-**Total: 4+ hours per user. Error-prone. Repetitive at scale.**
+| Phase | What happens |
+|-------|--------------|
+| Provisioning | Creates the user in AD and Entra ID with role-based groups and directory roles |
+| Deprovisioning | Disables the account, archives the home directory and revokes access |
+| Group sync | Keeps AD group membership in line with HR data |
+| Dormant accounts | Finds inactive accounts for deprovisioning review |
+| Compliance audit | Checks mapped to the CIS Microsoft 365 Foundations Benchmark (for example MFA for all users, emergency access accounts) |
+| Audit trail | Microsoft Entra audit and sign-in logs archived to Storage |
 
-This platform automates the entire workflow end-to-end with zero manual intervention.
-
-**[📺 Live Demo](https://mjkhan9.github.io/Automated-IAM-User-Lifecycle-Management-System-Project/)**
-
----
-
-## What It Does
-
-Handles the **complete user lifecycle** automatically:
-
-| Phase | What Happens | Time Saved |
-|-------|--------------|-----------|
-| **Provisioning** | Creates users in AD + Entra ID with role-based permissions | 3.5 hours |
-| **De-provisioning** | Secure offboarding with data archival and revocation | 2 hours |
-| **Compliance** | Continuous CIS Benchmark checks and dormant account detection | 1 hour/month |
-| **Audit Trail** | 7-year retention logs for regulatory compliance | Automatic |
-
----
-
-## How It Works
+## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    User Provisioning Flow                            │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  HR System (CSV/API)                                               │
-│        │                                                            │
-│        ▼                                                            │
-│  PowerShell Scripts ─────────┐                                     │
-│        │                     ├─────▶ Active Directory              │
-│        │                     │       ├─ Create user                │
-│        │                     │       ├─ Set OU                     │
-│        │                     │       └─ Assign groups              │
-│        │                     │                                      │
-│        ▼                     │                                      │
-│  Python/Microsoft Graph ────┼─────▶ Microsoft Entra ID             │
-│        │                    │       ├─ Create user                 │
-│        │                    │       ├─ Assign RBAC roles           │
-│        │                    │       └─ Add security groups         │
-│        │                    │                                      │
-│        ▼                    │                                      │
-│  Azure Key Vault ───────────┼─────▶ Credentials (Encrypted)        │
-│        │                    │                                      │
-│        ▼                    │                                      │
-│  Graph sendMail ────────────┼─────▶ Manager Approval               │
-│        │                    │                                      │
-│        ▼                    │                                      │
-│  Entra Audit Logs ──────────┴─────▶ Compliance Audit Trail         │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
+HR system (CSV/API)
+   |
+   +-- PowerShell scripts ------> Active Directory
+   |                                create user, set OU, assign groups
+   |
+   +-- Python / Microsoft Graph --> Microsoft Entra ID
+   |                                create user, assign directory roles, add security groups
+   |
+   +-- Azure Key Vault ----------> credentials
+   +-- Graph sendMail -----------> manager approval / credential delivery
+   +-- Entra audit logs ---------> audit archive (Storage)
 ```
 
-**Hybrid Architecture:**
-- **On-Premises:** PowerShell scripts manage Active Directory
-- **Cloud:** Python and Microsoft Graph handle Entra ID users, groups and directory roles
-- **Security:** Azure Key Vault for encrypted credential storage (RBAC authorization, soft delete)
+- On-premises: PowerShell scripts manage Active Directory.
+- Cloud: Python and Microsoft Graph handle Entra ID users, groups and directory roles.
+- Credentials: Azure Key Vault.
 
-### Component Breakdown
+### Components
 
-**Active Directory Automation (PowerShell)**
-- `New-ADUserProvision.ps1` - Creates users with proper OU placement and security groups
-- `Remove-ADUserDeprovision.ps1` - Secure offboarding with mailbox archival
-- `Get-DormantAccounts.ps1` - Finds inactive accounts for deprovisioning review
-- `Sync-ADGroupMembership.ps1` - Keeps group memberships in sync with HR data
+Active Directory (PowerShell, `scripts/powershell/`)
+- `New-ADUserProvision.ps1`: creates users with OU placement and security groups
+- `Remove-ADUserDeprovision.ps1`: offboarding: disables the account, archives the home directory, optional mailbox preservation
+- `Get-DormantAccounts.ps1`: finds inactive accounts for review
+- `Sync-ADGroupMembership.ps1`: syncs group membership with HR data
 
-**Microsoft Entra ID Automation (Python/Microsoft Graph)**
-- `entra_provisioner.py` - Creates Entra users with least-privilege directory roles based on role
-- `compliance_audit.py` - Runs automated CIS Microsoft 365 Foundations Benchmark checks
-- Uses Microsoft Graph (REST), Azure Key Vault and Azure Blob Storage clients for provisioning workflows
+Microsoft Entra ID (Python, `scripts/python/`)
+- `entra_provisioner.py`: creates Entra users with least-privilege directory roles based on role; uses Microsoft Graph (REST), Azure Key Vault and Azure Blob Storage clients
+- `compliance_audit.py`: compliance checks with CIS Microsoft 365 Foundations Benchmark v5.0.0 rule IDs
 
-**Infrastructure (Bicep)**
-- Deploys Azure Key Vault for encrypted credential storage
-- Deploys a Storage account for the audit log archive (archive tier, 7-year retention)
-- Creates a managed identity for the automation, with least-privilege role assignments
+Infrastructure (Bicep, `deploy/bicep/main.bicep`)
+- Key Vault for credentials
+- Storage account for the audit log archive
+- User-assigned managed identity for the automation, with role assignments on the vault and the archive only
 - Notifications use Microsoft Graph sendMail (no extra resource); audit data comes from Microsoft Entra audit and sign-in logs
 
-**Note:** This is a CLI-based automation system. A Flask-based web console is planned for future enhancement.
-
----
-
-## Getting Started
+## Getting started
 
 ### Prerequisites
 
 - Azure CLI signed in to the target subscription
 - An Entra app registration or managed identity with Microsoft Graph application permissions: `User.ReadWrite.All`, `Group.ReadWrite.All`, `RoleManagement.ReadWrite.Directory`, `Mail.Send`, `AuditLog.Read.All` (sign-in activity needs Microsoft Entra ID P1)
-- Python 3.9+ with pip
-- PowerShell 5.1+ (for Active Directory scripts)
-- Active Directory access (for on-premises integration)
+- Python 3.12 (the version CI runs)
+- PowerShell 5.1+ and Active Directory access for the AD scripts
 
-### Quick Deploy
+### Deploy and run
 
 ```bash
-# Clone the repository
 git clone https://github.com/Mjkhan9/Automated-IAM-User-Lifecycle-Management-System-Project.git
 cd Automated-IAM-User-Lifecycle-Management-System-Project
 
-# Deploy Azure infrastructure
+# Azure infrastructure
 az deployment group create \
     --resource-group rg-iam-automation \
     --template-file deploy/bicep/main.bicep \
     --parameters environment=dev
 
-# Install Python dependencies
+# Python dependencies
 pip install -r requirements.txt
 
-# Run provisioning demo
+# Provisioning demo
 python scripts/python/entra_provisioner.py
-```
 
-### Run Compliance Audit
-
-```bash
+# Compliance audit
 python scripts/python/compliance_audit.py
 ```
 
----
-
-## Project Structure
-
-```
-deploy/
-├── bicep/
-│   └── main.bicep                      # Azure infrastructure as code
-├── docs/                               # Interactive portfolio site
-│   ├── index.html
-│   ├── architecture.md
-│   ├── css/style.css
-│   ├── js/app.js
-│   └── images/
-│       └── architecture.svg
-├── scripts/
-│   ├── python/
-│   │   ├── entra_provisioner.py       # Microsoft Entra ID automation
-│   │   ├── compliance_audit.py        # CIS benchmark checks
-│   │   └── requirements.txt           # Python dependencies
-│   └── powershell/
-│       ├── New-ADUserProvision.ps1    # AD user creation
-│       ├── Remove-ADUserDeprovision.ps1
-│       ├── Get-DormantAccounts.ps1
-│       └── Sync-ADGroupMembership.ps1
-├── tests/
-│   ├── python/
-│   │   ├── test_entra_provisioner.py
-│   │   └── test_compliance_audit.py
-│   └── powershell/
-│       └── New-ADUserProvision.Tests.ps1
-├── data/
-│   └── sample_data/
-│       └── users.csv                  # Example user data
-├── requirements.txt
-├── LICENSE
-└── README.md
-```
-
----
-
-## Key Features
-
-### ✅ Security by Design
-- **Encryption at Rest:** Azure Key Vault and Azure Storage encryption (Microsoft-managed keys)
-- **Encryption in Transit:** TLS 1.2+ for all API calls
-- **Least Privilege:** Users only get minimum permissions for their role
-- **MFA Enforcement:** The compliance audit flags any user who signs in without a registered MFA method
-- **Audit Everything:** Microsoft Entra audit and sign-in logs, archived to Storage (7-year retention)
-
-### ✅ Compliance Built-In
-- **CIS Microsoft 365 Foundations Benchmark** automated checks
-- **FERPA compliant** (education data isolation)
-- **HIPAA compatible** (encryption, audit trails)
-- **SOX audit-ready** (complete access logs)
-
-### ✅ Real-World Operations
-- **Error Handling:** Retry logic with exponential backoff
-- **Input Validation:** Prevents invalid user creation attempts
-- **Demo Mode:** Safe testing without touching production
-- **Comprehensive Logging:** Track every provisioning decision
-
----
-
-## Running Tests
-
-### Python Tests
-
-```bash
-pip install -r requirements.txt
-pytest tests/python/ -v --cov=scripts/python --cov-report=html
-```
-
-### PowerShell Tests
-
-```powershell
-Install-Module -Name Pester -Force -SkipPublisherCheck
-Invoke-Pester tests/powershell/ -Output Detailed
-```
-
----
-
-## Usage Examples
-
-### Provision a User (Python)
+### Usage from Python
 
 ```python
 from entra_provisioner import EntraProvisioner, UserRequest
 
 provisioner = EntraProvisioner(demo_mode=True)
-
-# Create user request
 request = UserRequest(
     username="jsmith",
     email="jsmith@company.com",
@@ -236,15 +109,9 @@ request = UserRequest(
     first_name="John",
     last_name="Smith"
 )
-
-# Provision in Entra ID
 result = provisioner.create_user(request)
-print(f"User created: {result.success}")
-print(f"Groups assigned: {result.groups_assigned}")
-print(f"Access configured: {result.policies_attached}")
+print(result.success, result.groups_assigned, result.policies_attached)
 ```
-
-### Run Compliance Audit (Python)
 
 ```python
 from compliance_audit import IAMComplianceAuditor
@@ -254,57 +121,71 @@ report = auditor.run_full_audit()
 auditor.print_report(report)
 ```
 
----
+## Tests
 
-## Cost Breakdown
+- Python: 61 pytest tests (`tests/python/`)
+- PowerShell: 33 Pester tests for `New-ADUserProvision.ps1` (`tests/powershell/`)
 
-Designed to be extremely cost-effective:
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs flake8 and black, pytest with coverage, PSScriptAnalyzer, Pester, a Bicep build and a Bandit scan.
 
-| Service | Cost | Notes |
-|---------|------|-------|
-| Microsoft Entra ID | **Included** | Sign-in activity reports need Entra ID P1 |
-| Azure Key Vault (Standard) | ~$0.03 per 10,000 operations | Encrypted credential storage |
-| Storage (audit archive) | Cents per GB/month | Cool and archive tiers, 7-year retention |
-| Microsoft Graph sendMail | **Included** | Uses an existing Exchange Online mailbox |
-| Microsoft Entra audit logs | **Included** | Exported to the archive with a diagnostic setting |
-| Managed identity | **Free** | Automation identity |
-| **Total** | **Under $1/month** | *Plus licensing already in place* |
+```bash
+pip install -r requirements.txt
+pytest tests/python/ -v --cov=scripts/python
+```
 
----
+```powershell
+Install-Module -Name Pester -Force -SkipPublisherCheck -MinimumVersion 5.0.0
+Invoke-Pester tests/powershell/ -Output Detailed
+```
 
-## What I Learned Building This
+## Project structure
 
-✅ **Hybrid identity orchestration** - Bridging on-premises AD with Microsoft Entra ID  
-✅ **Infrastructure as Code** - Bicep templates for repeatable deployments  
-✅ **Security best practices** - Encryption, audit trails, least-privilege RBAC  
-✅ **Operational maturity** - Error handling, logging, comprehensive compliance  
-✅ **Polyglot automation** - PowerShell + Python + Microsoft Graph working together  
+```
+.github/workflows/ci.yml
+deploy/bicep/main.bicep            Azure infrastructure
+docs/                              interactive walkthrough (GitHub Pages)
+scripts/python/
+    entra_provisioner.py           Entra ID provisioning
+    compliance_audit.py            compliance checks
+scripts/powershell/
+    New-ADUserProvision.ps1
+    Remove-ADUserDeprovision.ps1
+    Get-DormantAccounts.ps1
+    Sync-ADGroupMembership.ps1
+tests/python/                      pytest
+tests/powershell/                  Pester
+data/sample_data/users.csv         example user data
+requirements.txt
+```
 
----
+## Design decisions and limitations
 
-## Roadmap
+Decisions
+- Two languages on purpose: PowerShell for Active Directory (the native module), Python with Microsoft Graph for Entra ID.
+- Credentials live in Key Vault with RBAC authorization and soft delete; the automation runs as a managed identity with role assignments on the vault and the archive only.
+- Directory roles are assigned by role with least privilege.
+- Graph calls retry on throttling (HTTP 429), up to 3 retries.
+- Audit archive: HTTPS only, TLS 1.2 minimum, no public blobs; moves to the archive tier after 90 days and is deleted after 2,555 days (7 years) by a lifecycle policy. The immutability policy is deployed only for production.
+- The provisioning and deprovisioning scripts support `-WhatIf` (`SupportsShouldProcess`); deprovisioning asks for confirmation (`ConfirmImpact = High`).
+- Both Python scripts have a demo mode that runs without touching a tenant.
 
-- [ ] Azure Functions event-driven provisioning (real-time sync)
-- [ ] Multi-tenant support
-- [ ] Integration with Microsoft Entra ID Governance (lifecycle workflows, access reviews)
-- [ ] Terraform IaC alternative to Bicep
-- [ ] Okta connector support
-
----
+Limitations
+- CLI only; there is no web console.
+- Provisioning runs on demand, not event-driven.
+- Single tenant.
+- The compliance audit reads Entra sign-in activity, which needs Microsoft Entra ID P1.
+- The Entra diagnostic setting that feeds the audit archive is configured outside the Bicep template.
+- Pester tests cover `New-ADUserProvision.ps1` only.
 
 ## Author
 
-**Mohammad Khan**  
+Mohammad Khan  
 Information Technology Specialist | IAM & Microsoft Security @ Accredo Packaging  
 AWS Certified Solutions Architect – Associate · SC-300 Microsoft Identity and Access Administrator (exam scheduled Nov 2026)  
 University of Houston (B.S., Computer & Information Systems Security / Information Assurance)
 
-[🔗 LinkedIn](https://linkedin.com/in/mohammad-jkhan) · [🔗 GitHub](https://github.com/Mjkhan9)
-
----
+[LinkedIn](https://linkedin.com/in/mohammad-jkhan) · [GitHub](https://github.com/Mjkhan9)
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
-
-*Created for educational and portfolio demonstration purposes. For production use, customize security policies and tenant setup to match your organization's requirements.*
+MIT License, see [LICENSE](LICENSE).
