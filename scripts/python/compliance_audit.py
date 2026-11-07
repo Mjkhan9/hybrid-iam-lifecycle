@@ -526,16 +526,16 @@ class IAMComplianceAuditor:
         print(f"  Total Findings:   {report.total_findings}")
         print("-" * 70)
         print("  FINDINGS BY SEVERITY:")
-        print(f"    🔴 Critical:    {report.critical_count}")
-        print(f"    🟠 High:        {report.high_count}")
-        print(f"    🟡 Medium:      {report.medium_count}")
-        print(f"    🟢 Low:         {report.low_count}")
+        print(f"    Critical:    {report.critical_count}")
+        print(f"    High:        {report.high_count}")
+        print(f"    Medium:      {report.medium_count}")
+        print(f"    Low:         {report.low_count}")
         print("-" * 70)
         print(f"  COMPLIANCE SCORE: {report.compliance_score:.1f}%")
         print("=" * 70)
 
         if report.critical_count > 0 or report.high_count > 0:
-            print("\n⚠️  CRITICAL/HIGH FINDINGS:")
+            print("\n  CRITICAL/HIGH FINDINGS:")
             for finding in report.findings:
                 if finding.severity in [Severity.CRITICAL, Severity.HIGH]:
                     print(f"\n  [{finding.severity.value}] {finding.rule_id}: {finding.rule_name}")

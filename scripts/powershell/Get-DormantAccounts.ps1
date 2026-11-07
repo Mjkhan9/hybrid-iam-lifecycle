@@ -270,7 +270,7 @@ if ($ExportReport) {
     </style>
 </head>
 <body>
-    <h1>🔒 Dormant Account Compliance Report</h1>
+    <h1>Dormant Account Compliance Report</h1>
     <div class="summary">
         <p><strong>Generated:</strong> $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')</p>
         <p><strong>Threshold:</strong> $DaysInactive days of inactivity</p>

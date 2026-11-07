@@ -1,19 +1,8 @@
-# Hybrid IAM User Lifecycle Automation (Active Directory + Microsoft Entra ID)
+# Hybrid IAM User Lifecycle Automation
 
-PowerShell and Python automation for the user lifecycle in a hybrid Active Directory and Microsoft Entra ID environment: provisioning, deprovisioning, group membership sync, dormant-account detection and a compliance audit.
+Project page: https://mjkhan9.github.io/
 
-History: the original AWS version of this project is preserved at tag [`v1-aws`](https://github.com/Mjkhan9/Automated-IAM-User-Lifecycle-Management-System-Project/tree/v1-aws).
-
-## Why
-
-Provisioning one user by hand meant doing the same work in two directories:
-
-1. Active Directory: create the account, set the OU, add security groups (1-2 hours)
-2. Microsoft Entra ID: repeat for the cloud identity (1-2 hours)
-3. Permissions: role-based access and directory roles (1 hour)
-4. Documentation: record the change for audit (30 minutes)
-
-That is 4+ hours per user. These scripts do the same steps in minutes.
+PowerShell and Python scripts that run the user lifecycle across Active Directory and Microsoft Entra ID: provisioning, deprovisioning, group membership, dormant-account detection and a compliance audit. Every change is written to an audit trail, and both Python scripts have a demo mode that runs without a tenant.
 
 ## What it does
 
@@ -29,145 +18,69 @@ That is 4+ hours per user. These scripts do the same steps in minutes.
 ## Architecture
 
 ```
-HR system (CSV/API)
-   |
-   +-- PowerShell scripts ------> Active Directory
-   |                                create user, set OU, assign groups
-   |
-   +-- Python / Microsoft Graph --> Microsoft Entra ID
-   |                                create user, assign directory roles, add security groups
-   |
-   +-- Azure Key Vault ----------> credentials
-   +-- Graph sendMail -----------> manager approval / credential delivery
-   +-- Entra audit logs ---------> audit archive (Storage)
+HR event (CSV/API)
+  -> Active Directory account      PowerShell: create user, set OU, assign groups
+  -> Entra ID provisioning         Python + Microsoft Graph: user, groups, directory roles
+  -> Azure Key Vault               initial credentials, read and written by a managed identity
+  -> Graph sendMail                manager notification
+  -> Entra audit log               archived to Blob Storage
 ```
 
-- On-premises: PowerShell scripts manage Active Directory.
-- Cloud: Python and Microsoft Graph handle Entra ID users, groups and directory roles.
-- Credentials: Azure Key Vault.
+## Components
 
-### Components
+- Active Directory (PowerShell, `scripts/powershell/`): `New-ADUserProvision.ps1`, `Remove-ADUserDeprovision.ps1`, `Sync-ADGroupMembership.ps1`, `Get-DormantAccounts.ps1`.
+- Microsoft Entra ID (Python, `scripts/python/`): `entra_provisioner.py` for provisioning through Microsoft Graph, `compliance_audit.py` for the CIS-mapped checks.
+- Infrastructure (Bicep, `deploy/bicep/main.bicep`): Key Vault, a Storage account for the audit archive, and a user-assigned managed identity with role assignments on those two only.
 
-Active Directory (PowerShell, `scripts/powershell/`)
-- `New-ADUserProvision.ps1`: creates users with OU placement and security groups
-- `Remove-ADUserDeprovision.ps1`: offboarding: disables the account, archives the home directory, optional mailbox preservation
-- `Get-DormantAccounts.ps1`: finds inactive accounts for review
-- `Sync-ADGroupMembership.ps1`: syncs group membership with HR data
+## Run
 
-Microsoft Entra ID (Python, `scripts/python/`)
-- `entra_provisioner.py`: creates Entra users with least-privilege directory roles based on role; uses Microsoft Graph (REST), Azure Key Vault and Azure Blob Storage clients
-- `compliance_audit.py`: compliance checks with CIS Microsoft 365 Foundations Benchmark v5.0.0 rule IDs
-
-Infrastructure (Bicep, `deploy/bicep/main.bicep`)
-- Key Vault for credentials
-- Storage account for the audit log archive
-- User-assigned managed identity for the automation, with role assignments on the vault and the archive only
-- Notifications use Microsoft Graph sendMail (no extra resource); audit data comes from Microsoft Entra audit and sign-in logs
-
-## Getting started
-
-### Prerequisites
-
-- Azure CLI signed in to the target subscription
-- An Entra app registration or managed identity with Microsoft Graph application permissions: `User.ReadWrite.All`, `Group.ReadWrite.All`, `RoleManagement.ReadWrite.Directory`, `Mail.Send`, `AuditLog.Read.All` (sign-in activity needs Microsoft Entra ID P1)
-- Python 3.12 (the version CI runs)
-- PowerShell 5.1+ and Active Directory access for the AD scripts
-
-### Deploy and run
+Prerequisites: Python 3.12, Windows PowerShell 5.1 or later with the ActiveDirectory module for the AD scripts, Azure CLI for the infrastructure. Against a real tenant the identity needs the Microsoft Graph application permissions `User.ReadWrite.All`, `Group.ReadWrite.All`, `RoleManagement.ReadWrite.Directory`, `Mail.Send` and `AuditLog.Read.All` (sign-in activity needs Microsoft Entra ID P1).
 
 ```bash
-git clone https://github.com/Mjkhan9/Automated-IAM-User-Lifecycle-Management-System-Project.git
-cd Automated-IAM-User-Lifecycle-Management-System-Project
-
-# Azure infrastructure
-az deployment group create \
-    --resource-group rg-iam-automation \
-    --template-file deploy/bicep/main.bicep \
-    --parameters environment=dev
-
-# Python dependencies
+git clone https://github.com/Mjkhan9/hybrid-iam-lifecycle.git
+cd hybrid-iam-lifecycle
 pip install -r requirements.txt
 
-# Provisioning demo
+# Demo mode (DEMO_MODE = True at the top of each script) makes no tenant calls
 python scripts/python/entra_provisioner.py
-
-# Compliance audit
 python scripts/python/compliance_audit.py
-```
 
-### Usage from Python
-
-```python
-from entra_provisioner import EntraProvisioner, UserRequest
-
-provisioner = EntraProvisioner(demo_mode=True)
-request = UserRequest(
-    username="jsmith",
-    email="jsmith@company.com",
-    department="Engineering",
-    role="Developer",
-    first_name="John",
-    last_name="Smith"
-)
-result = provisioner.create_user(request)
-print(result.success, result.groups_assigned, result.policies_attached)
-```
-
-```python
-from compliance_audit import IAMComplianceAuditor
-
-auditor = IAMComplianceAuditor(demo_mode=True)
-report = auditor.run_full_audit()
-auditor.print_report(report)
-```
-
-## Tests
-
-- Python: 61 pytest tests (`tests/python/`)
-- PowerShell: 33 Pester tests for `New-ADUserProvision.ps1` (`tests/powershell/`)
-
-CI (GitHub Actions, `.github/workflows/ci.yml`) runs flake8 and black, pytest with coverage, PSScriptAnalyzer, Pester, a Bicep build and a Bandit scan.
-
-```bash
-pip install -r requirements.txt
-pytest tests/python/ -v --cov=scripts/python
+# Tests
+pytest -q tests/python
 ```
 
 ```powershell
-Install-Module -Name Pester -Force -SkipPublisherCheck -MinimumVersion 5.0.0
-Invoke-Pester tests/powershell/ -Output Detailed
+Invoke-Pester -Path tests/powershell
+.\scripts\powershell\New-ADUserProvision.ps1 -FirstName "John" -LastName "Doe" -Department "IT" -Title "Developer" -WhatIf
 ```
 
-## Project structure
+```bash
+az bicep build --file deploy/bicep/main.bicep
+az deployment group create --resource-group rg-iam-automation --template-file deploy/bicep/main.bicep --parameters environment=dev
+```
 
-```
-.github/workflows/ci.yml
-deploy/bicep/main.bicep            Azure infrastructure
-docs/                              interactive walkthrough (GitHub Pages)
-scripts/python/
-    entra_provisioner.py           Entra ID provisioning
-    compliance_audit.py            compliance checks
-scripts/powershell/
-    New-ADUserProvision.ps1
-    Remove-ADUserDeprovision.ps1
-    Get-DormantAccounts.ps1
-    Sync-ADGroupMembership.ps1
-tests/python/                      pytest
-tests/powershell/                  Pester
-data/sample_data/users.csv         example user data
-requirements.txt
-```
+## Results
+
+Measured on 2026-11-06 from this repository:
+
+- `pytest -q tests/python`: 61 passed (Python 3.12).
+- `Invoke-Pester -Path tests/powershell`: 33 passed, 0 failed (Windows PowerShell 5.1).
+- `az bicep build`: the template compiles to 9 resources (the immutability policy is deployed only for production).
+- Demo run of `entra_provisioner.py`: 3 users processed, 3 successful, 0 failed.
+- Demo run of `compliance_audit.py`: 5 users scanned, 13 findings (2 critical, 2 high, 5 medium, 3 low), compliance score 7.7%.
+
+CI (`.github/workflows/ci.yml`) runs flake8 and black, pytest with coverage, PSScriptAnalyzer, Pester, the Bicep build and a Bandit scan.
 
 ## Design decisions and limitations
 
 Decisions
-- Two languages on purpose: PowerShell for Active Directory (the native module), Python with Microsoft Graph for Entra ID.
-- Credentials live in Key Vault with RBAC authorization and soft delete; the automation runs as a managed identity with role assignments on the vault and the archive only.
-- Directory roles are assigned by role with least privilege.
-- Graph calls retry on throttling (HTTP 429), up to 3 retries.
-- Audit archive: HTTPS only, TLS 1.2 minimum, no public blobs; moves to the archive tier after 90 days and is deleted after 2,555 days (7 years) by a lifecycle policy. The immutability policy is deployed only for production.
-- The provisioning and deprovisioning scripts support `-WhatIf` (`SupportsShouldProcess`); deprovisioning asks for confirmation (`ConfirmImpact = High`).
-- Both Python scripts have a demo mode that runs without touching a tenant.
+- I used PowerShell for Active Directory because the ActiveDirectory module is the native tool there, and Python with Microsoft Graph for Entra ID because Graph is the supported API for the cloud side.
+- I keep credentials in Key Vault, with RBAC authorization and soft delete, instead of config files; the automation runs as a managed identity with role assignments on the vault and the archive only.
+- I assign directory roles by job role with least privilege, and the audit flags standing privileged roles.
+- I made Graph calls retry on throttling (HTTP 429), up to 3 retries.
+- I set the audit archive to HTTPS only, TLS 1.2 minimum and no public blobs; a lifecycle policy moves it to the archive tier after 90 days and deletes it after 2,555 days (7 years). The immutability policy is deployed only for production.
+- I gave the provisioning and deprovisioning scripts `-WhatIf` support, and deprovisioning asks for confirmation (`ConfirmImpact = High`), so a change can be checked before it is made.
+- I added a demo mode to both Python scripts so the project runs without a tenant.
 
 Limitations
 - CLI only; there is no web console.
@@ -179,12 +92,7 @@ Limitations
 
 ## Author
 
-Mohammad Khan  
-Information Technology Specialist | IAM & Microsoft Security @ Accredo Packaging  
-AWS Certified Solutions Architect – Associate · SC-300 Microsoft Identity and Access Administrator (exam scheduled Nov 2026)  
-University of Houston (B.S., Computer & Information Systems Security / Information Assurance)
-
-[LinkedIn](https://linkedin.com/in/mohammad-jkhan) · [GitHub](https://github.com/Mjkhan9)
+Mohammad J. Khan — Houston, TX — linkedin.com/in/mohammad-jkhan
 
 ## License
 
