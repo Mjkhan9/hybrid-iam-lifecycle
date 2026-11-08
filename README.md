@@ -1,7 +1,5 @@
 # Hybrid IAM User Lifecycle Automation
 
-Project page: https://mjkhan9.github.io/
-
 PowerShell and Python scripts that run the user lifecycle across Active Directory and Microsoft Entra ID: provisioning, deprovisioning, group membership, dormant-account detection and a compliance audit. Every change is written to an audit trail, and both Python scripts have a demo mode that runs without a tenant.
 
 ## What it does
